@@ -1,0 +1,40 @@
+name: hikari-linux
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container: alpine:3.21
+    steps:
+      - name: deps
+        run: apk add --no-cache build-base cmake ninja git python3 linux-headers zlib-dev
+
+      - name: clone hikari
+        run: git clone --depth 1 -b main https://github.com/Aethereux/Hikari-LLVM19.git /tmp/hik
+
+      - name: configure + build
+        run: |
+          set -e
+          mkdir -p /tmp/hik/build && cd /tmp/hik/build
+          cmake -G Ninja ../llvm -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_PROJECTS=clang -DLLVM_TARGETS_TO_BUILD=AArch64 -DLLVM_ENABLE_ASSERTIONS=OFF -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF -DCMAKE_INSTALL_PREFIX=/opt/hikari
+          ninja -j4 clang
+          mkdir -p /opt/hikari/bin /opt/hikari/lib/clang
+          cp -R bin/clang* /opt/hikari/bin/ 2>/dev/null || true
+          cp -R lib/clang/* /opt/hikari/lib/clang/ 2>/dev/null || true
+          ls -la /opt/hikari/bin | head
+
+      - name: smoke test
+        run: |
+          echo 'int f(int x){ if(x) return 1; return 2; }' > /tmp/x.c
+          /opt/hikari/bin/clang --version
+          /opt/hikari/bin/clang -O1 -mllvm -hikari -mllvm -enable-cffobf -c /tmp/x.c -o /tmp/x.o && echo HIKARI_SMOKE_OK
+
+      - name: package
+        run: tar czf /tmp/hikari-linux.tar.gz -C /opt/hikari . && ls -la /tmp/hikari-linux.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hikari-linux-aarch64
+          path: /tmp/hikari-linux.tar.gz
